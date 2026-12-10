@@ -29,6 +29,8 @@ import type { LocaleConfig } from "../i18n/config";
 import { locales } from "../i18n/config";
 import { buildOrgans, indexOrgans, type Organ } from "../i18n/merge";
 import { format, type Dictionary, type UiDictionary } from "../i18n/types";
+import { getLab } from "../i18n/lab";
+import { CompareLab, LabQuiz, ListenButton, NotesPanel, SourcesBlock, narrationFor, useNarrator, useNotes } from "./StudyLab";
 
 type Modal = "lesson" | "quiz" | "animation" | "system" | null;
 
@@ -128,10 +130,16 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
   const [query, setQuery] = useState("");
   const [mobileLibrary, setMobileLibrary] = useState(false);
   const [quizActive, setQuizActive] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [labQuiz, setLabQuiz] = useState(false);
+  const [referenceId, setReferenceId] = useState<OrganId>("brain");
+  const lab = getLab(locale.code);
+  const narrator = useNarrator(locale.intl.replace("_", "-"));
+  const notesApi = useNotes();
   const contentRef = useRef<HTMLDivElement>(null);
   const prefetched = useRef(new Set<OrganId>());
   const organ = organById[organId];
-  const reference = organById[organId === "heart" ? "brain" : "heart"];
+  const reference = organById[referenceId !== organId ? referenceId : organId === "heart" ? "brain" : "heart"];
   const filteredOrgans = useMemo(
     () =>
       organs.filter((item) =>
@@ -155,6 +163,7 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
         image.src = `/anatomy/${id}/${asset}.webp`;
       });
     }
+    narrator.stop();
     setOrganId(id);
     setMobileLibrary(false);
     setCompare(false);
@@ -181,7 +190,7 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
           <button><BrainCircuit size={17} /> {t.nav.systems}</button>
           <button onClick={() => setModal("lesson")}><BookOpen size={17} /> {t.nav.lessons}</button>
           <button><LibraryBig size={17} /> {t.nav.library}</button>
-          <button><NotebookPen size={17} /> {t.nav.notes}</button>
+          <button className={notesOpen ? "active" : ""} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen size={17} /> {t.nav.notes}</button>
         </nav>
         <label className="search-box">
           <Search size={17} />
@@ -235,6 +244,9 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
           onCompare={() => setCompare(!compare)}
           quizActive={quizActive}
           onQuizExit={() => setQuizActive(false)}
+          lab={lab}
+          narrator={narrator}
+          locale={locale.code}
         />
 
         <aside className="info-panel" ref={contentRef}>
@@ -246,6 +258,10 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
             </span>
           </div>
           <p className="description" data-reveal>{organ.description}</p>
+          <div className="narrate-row" data-reveal>
+            <ListenButton id={`organ-${organ.id}`} text={narrationFor(organ, t)} narrator={narrator} lab={lab} />
+            {narrator.missingVoice && <small>{lab.noVoice}</small>}
+          </div>
           <div className="rule" />
           <h2 data-reveal>{t.info.keyFacts}</h2>
           <dl className="key-facts">
@@ -258,23 +274,30 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
           </dl>
           <div className="medical-note" data-reveal><Stethoscope size={16} /><p><b>{t.info.medical}</b>{organ.medical}</p></div>
           <div className="fun-note" data-reveal><Sparkles size={15} /><p><b>{t.info.didYouKnow}</b>{organ.funFact}</p></div>
+          <SourcesBlock organ={organ} lab={lab} locale={locale.code} />
           <button className="lesson-button" data-reveal onClick={() => setModal("lesson")}>{t.info.viewLesson} <ArrowRight size={16} /></button>
           <div className="action-grid" data-reveal>
             <button onClick={() => setModal("animation")}><Play size={15} /> {t.info.animate}</button>
             <button onClick={() => { setQuizActive(true); setModal(null); }}><CircleHelp size={15} /> {t.info.quiz}</button>
             <button onClick={() => setCompare(!compare)} className={compare ? "active" : ""}><Share2 size={15} /> {t.info.compare}</button>
           </div>
+          <div className="action-grid lab-actions" data-reveal>
+            <button onClick={() => setLabQuiz(true)}><CircleHelp size={15} /> {lab.notes.quiz}</button>
+            <button onClick={() => setNotesOpen(true)} className={notesOpen ? "active" : ""}><NotebookPen size={15} /> {t.nav.notes}</button>
+          </div>
         </aside>
       </div>
 
       {compare && (
-        <section className="compare-strip" aria-label={t.compare.title}>
-          <div className="compare-organ"><OrganArt organ={organ} asset="thumb" alt="" /><span>{t.compare.comparing}</span><strong>{organ.name}</strong><small>{organ.system}</small></div>
-          <b>{t.compare.vs}</b>
-          <div className="compare-organ"><OrganArt organ={reference} asset="thumb" alt="" /><span>{t.compare.reference}</span><strong>{reference.name}</strong><small>{reference.system}</small></div>
-          <dl><div><dt>{t.compare.primaryRole}</dt><dd><Measure>{organ.function}</Measure></dd></div><div><dt>{t.compare.scale}</dt><dd><Measure>{organ.size}</Measure></dd></div></dl>
-          <button onClick={() => setCompare(false)} aria-label={t.compare.close}><X size={16} /></button>
-        </section>
+        <CompareLab
+          organ={organ}
+          reference={reference}
+          organs={organs}
+          t={t}
+          lab={lab}
+          onReference={setReferenceId}
+          onClose={() => setCompare(false)}
+        />
       )}
 
       <section className="learning-cards" aria-label={format(t.cards.resources, { organ: organ.name })}>
@@ -326,6 +349,18 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
         </article>
       </section>
 
+      {notesOpen && (
+        <NotesPanel
+          organ={organ}
+          organById={organById}
+          t={t}
+          lab={lab}
+          notesApi={notesApi}
+          onClose={() => setNotesOpen(false)}
+          onQuiz={() => setLabQuiz(true)}
+        />
+      )}
+      {labQuiz && <LabQuiz key={organ.id} organ={organ} organs={organs} lab={lab} onClose={() => setLabQuiz(false)} />}
       {modal && <LearningModal type={modal} organ={organ} t={t} onClose={() => setModal(null)} />}
       {mobileLibrary && <button className="drawer-backdrop" aria-label={t.library.close} onClick={() => setMobileLibrary(false)} />}
     </main>

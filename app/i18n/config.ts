@@ -29,7 +29,7 @@ export const locales: LocaleConfig[] = [
   { code: "ko", nativeName: "한국어",     englishName: "Korean",     country: "South Korea",   dir: "ltr", script: "kr",         intl: "ko_KR" },
 ];
 
-export const defaultLocale = "en";
+export const defaultLocale = "ar";
 export const localeCodes = locales.map((locale) => locale.code);
 
 export function getLocale(code: string): LocaleConfig {

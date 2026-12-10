@@ -4,6 +4,12 @@ import gsap from "gsap";
 import type { Hotspot } from "../../i18n/merge";
 import { AnatomyAssetManager, type LoadedOrgan } from "./loaders";
 import { HotspotLayer } from "./hotspots";
+import { buildDissection, type Dissection } from "./dissect";
+import { ActivityNetwork, ParticleBursts, createCapUniforms, organIndexFromUrl, patchCapMaterial } from "./cutaway";
+
+export type CutAxis = "front" | "top" | "side";
+/** Half the fitted organ size: the slice travels from +R (intact) to -R. */
+const CUT_RANGE = 1.9;
 
 type ViewerCallbacks = {
   onLoading: (loading: boolean, progress: number) => void;
@@ -44,7 +50,19 @@ export class AnatomyViewer {
   private clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
   /** Writes depth only — used to resolve a fading organ to one surface. */
   private depthMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, depthTest: true });
-  private crossSection = false;
+  private cutAxis: CutAxis | null = null;
+  private cutDepth = 0.5;
+  private cutDirection = new THREE.Vector3(0, 0, 1);
+  private cutState = { position: CUT_RANGE };
+  private cutTween: gsap.core.Tween | null = null;
+  private lastBurst = 0;
+  private capUniforms = createCapUniforms();
+  private bursts = new ParticleBursts();
+  private activity = new ActivityNetwork();
+  private accent = new THREE.Color(0xee7c6a);
+  private organIndex = 0;
+  /** Off-screen twins whose only job is to keep the slice programs compiled. */
+  private warmMaterials = new Map<string, THREE.Material[]>();
   private isolated = false;
 
   private width = 1;
@@ -73,6 +91,10 @@ export class AnatomyViewer {
   private quizMode = false;
   private authoring = false;
   private authorRaycaster = new THREE.Raycaster();
+  private dissection: Dissection | null = null;
+  private dissectState = { amount: 0 };
+  private dissectTween: gsap.core.Tween | null = null;
+  private labelsEl: HTMLElement | null = null;
 
   constructor(container: HTMLElement, callbacks: ViewerCallbacks) {
     this.container = container;
@@ -119,6 +141,7 @@ export class AnatomyViewer {
 
     this.assets = new AnatomyAssetManager(this.renderer);
     this.buildEnvironment();
+    this.scene.add(this.bursts.group, this.activity.group);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -256,6 +279,7 @@ export class AnatomyViewer {
       this.fadeTween?.kill();
       this.fadeTween = null;
       this.setDepthPrepass(outgoing, false);
+      this.endDissection();
       this.hotspots.clear();
       this.busy(0.8);
       await gsap.to(outgoing.pivot.scale, {
@@ -291,7 +315,20 @@ export class AnatomyViewer {
     // Anchor the dots while the organ is still invisible, then play the intro.
     this.hotspots.attach(organ.pivot, hotspots, organ.meshes);
     this.hotspots.setPixelSize(DOT_PIXELS, this.height, CAMERA_FOV);
-    if (this.crossSection) this.applyClipping(true);
+    this.organIndex = organIndexFromUrl(modelUrl);
+    // Compile the slice shader in the background once the intro settles, so
+    // opening the specimen later does not stall the page.
+    window.setTimeout(() => {
+      if (this.organ === organ && !this.disposed) this.warmCapShader(organ, modelUrl);
+    }, 1400);
+    this.capUniforms.uCapInv.value.copy(organ.pivot.matrixWorld).invert();
+    this.accent.set(accent);
+    if (this.cutAxis) {
+      this.cutState.position = this.cutPosition(this.cutDepth);
+      this.applyCutPlane();
+      this.setClipping([this.clipPlane]);
+    }
+    this.syncSide();
 
     const glow = this.scene.getObjectByName("organ-glow") as THREE.PointLight | undefined;
     glow?.color.set(accent);
@@ -354,6 +391,7 @@ export class AnatomyViewer {
         }
         this.setDepthPrepass(organ, false);
         this.fadeTween = null;
+        if (to >= 1) this.applyOpacity();
         this.dirty = true;
       },
     });
@@ -392,6 +430,14 @@ export class AnatomyViewer {
 
     this.applyAutoRotate(now);
     if (this.controls.update(delta)) this.dirty = true;
+    if (this.bursts.active) {
+      this.bursts.update(delta);
+      this.dirty = true;
+    }
+    if (this.activity.group.visible) {
+      this.activity.update(delta);
+      this.dirty = true;
+    }
     if (this.assets.hasAnimation) {
       this.assets.update(delta);
       this.dirty = true;
@@ -404,6 +450,8 @@ export class AnatomyViewer {
     if (now < this.busyUntil) this.dirty = true;
 
     this.positionCallout();
+    // Keyboard turns and reset rotate the pivot; keep the slice in its space.
+    if (this.organ) this.capUniforms.uCapInv.value.copy(this.organ.pivot.matrixWorld).invert();
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -569,7 +617,28 @@ export class AnatomyViewer {
     this.dirty = true;
   }
 
+  /** Container of `[data-hotspot]` tags that follow every dot (labels mode). */
+  attachLabels(element: HTMLElement | null) {
+    this.labelsEl = element;
+    this.dirty = true;
+  }
+
+  private positionLabels() {
+    if (!this.labelsEl) return;
+    this.labelsEl.querySelectorAll<HTMLElement>("[data-hotspot]").forEach((tag) => {
+      const point = this.hotspots.screenPosition(tag.dataset.hotspot!, this.camera, this.width, this.height);
+      if (!point) {
+        tag.style.opacity = "0";
+        return;
+      }
+      tag.style.transform = `translate3d(${Math.round(point.x)}px, ${Math.round(point.y)}px, 0)`;
+      tag.style.opacity = String(Math.max(0, Math.min(1, point.opacity * 1.2)));
+      tag.dataset.side = point.x > this.width * 0.5 ? "right" : "left";
+    });
+  }
+
   private positionCallout() {
+    this.positionLabels();
     if (!this.calloutEl || !this.selectedId) return;
     const point = this.hotspots.screenPosition(this.selectedId, this.camera, this.width, this.height);
     if (!point) return;
@@ -624,30 +693,176 @@ export class AnatomyViewer {
     return this.isolated;
   }
 
+  /** The old toolbar toggle: a half-depth side cut. */
   toggleCrossSection() {
-    this.crossSection = !this.crossSection;
-    this.applyClipping(this.crossSection);
-    gsap.fromTo(
-      this.clipPlane,
-      { constant: -1.8 },
-      {
-        constant: this.crossSection ? 0 : -1.8,
-        duration: 0.85,
-        ease: "power2.inOut",
-        onUpdate: () => (this.dirty = true),
-      },
-    );
-    this.busy(0.95);
-    return this.crossSection;
+    this.setCut(this.cutAxis ? null : "side", 0.5);
+    return Boolean(this.cutAxis);
   }
 
-  private applyClipping(enabled: boolean) {
+  private cutPosition(depth: number) {
+    return CUT_RANGE * (1 - 2 * THREE.MathUtils.clamp(depth, 0, 0.95));
+  }
+
+  /**
+   * Slices the specimen open. `depth` 0–1 is how much is cut away from the
+   * chosen side; the opening is painted as tissue by the cap shader, and
+   * whatever the blade removes bursts off as particles.
+   */
+  setCut(axis: CutAxis | null, depth = 0.5) {
+    const organ = this.organ;
+    const wasAxis = this.cutAxis;
+    this.cutAxis = axis;
+    this.cutDepth = depth;
+    if (!axis) {
+      this.cutTween?.kill();
+      this.cutTween = gsap.to(this.cutState, {
+        position: CUT_RANGE,
+        duration: 0.5,
+        ease: "power2.inOut",
+        onUpdate: () => this.applyCutPlane(),
+        onComplete: () => {
+          this.cutTween = null;
+          if (this.cutAxis) return;
+          this.capUniforms.uPlaneOn.value = 0;
+          this.setClipping(null);
+          this.syncSide();
+        },
+      });
+      this.busy(0.6);
+      return;
+    }
+    if (axis !== wasAxis) {
+      if (axis === "front") {
+        // Open the side the learner is looking at.
+        this.cutDirection.copy(this.camera.position).sub(this.controls.target).normalize();
+      } else {
+        this.cutDirection.set(axis === "top" ? 0 : 1, axis === "top" ? 1 : 0, 0);
+        // Swing round so the learner looks into the cut face, not along it.
+        const distance = this.camera.position.distanceTo(this.controls.target);
+        const view = axis === "top"
+          ? new THREE.Vector3(0.18, 0.9, 0.4).normalize()
+          : new THREE.Vector3(0.85, 0.22, 0.48).normalize();
+        this.tween(this.camera.position, {
+          x: view.x * distance, y: view.y * distance, z: view.z * distance,
+          duration: 0.9, ease: "power3.inOut",
+        });
+        this.interactionUntil = performance.now() + 4000;
+      }
+      this.cutState.position = CUT_RANGE;
+    }
+    this.capUniforms.uPlaneOn.value = 1;
+    this.setClipping([this.clipPlane]);
+    this.syncSide();
+
+    const from = this.cutState.position;
+    const to = this.cutPosition(depth);
+    if (organ && to < from - 0.05 && performance.now() - this.lastBurst > 120) {
+      this.lastBurst = performance.now();
+      const direction = this.cutDirection.clone();
+      this.bursts.emit(
+        organ.meshes,
+        direction,
+        (point) => {
+          const along = point.dot(direction);
+          return along > to && along <= from + 0.02;
+        },
+        this.accent,
+      );
+    }
+    this.cutTween?.kill();
+    this.busy(0.8);
+    this.cutTween = gsap.to(this.cutState, {
+      position: to,
+      duration: 0.6,
+      ease: "power2.out",
+      onUpdate: () => this.applyCutPlane(),
+      onComplete: () => (this.cutTween = null),
+    });
+  }
+
+  private applyCutPlane() {
+    // Keeps points with dot(-d, p) + c >= 0, i.e. everything below the blade.
+    this.clipPlane.normal.copy(this.cutDirection).negate();
+    this.clipPlane.constant = this.cutState.position;
+    this.capUniforms.uPlane.value.set(this.clipPlane.normal.x, this.clipPlane.normal.y, this.clipPlane.normal.z, this.clipPlane.constant);
+    this.dirty = true;
+  }
+
+  private setClipping(planes: THREE.Plane[] | null) {
+    this.hotspots.setClip(planes ? this.clipPlane : null);
     if (!this.organ) return;
-    const planes = enabled ? [this.clipPlane] : null;
     [...this.materials(this.organ), this.depthMaterial].forEach((material) => {
+      if (material.clippingPlanes === planes) return;
       material.clippingPlanes = planes;
       material.needsUpdate = true;
     });
+    this.dirty = true;
+  }
+
+  private warmCapShader(organ: LoadedOrgan, url: string) {
+    if (this.warmMaterials.has(url)) return;
+    const index = organIndexFromUrl(url);
+    const twins: THREE.Material[] = [];
+    const group = new THREE.Group();
+    organ.meshes.forEach((mesh) => {
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      list.forEach((material) => {
+        // Same program key as the live material will have when sliced:
+        // patched, double sided, one clipping plane.
+        const twin = material.clone();
+        patchCapMaterial(twin, this.capUniforms, index);
+        twin.side = THREE.DoubleSide;
+        twin.clippingPlanes = [this.clipPlane];
+        twins.push(twin);
+        const proxy = new THREE.Mesh(mesh.geometry, twin);
+        proxy.matrixAutoUpdate = false;
+        group.add(proxy);
+      });
+    });
+    this.warmMaterials.set(url, twins);
+    // compileAsync uses KHR_parallel_shader_compile where available.
+    void this.renderer.compileAsync(group, this.camera, this.scene).catch(() => {});
+  }
+
+  /** Back faces are only worth drawing while the specimen is open. */
+  private syncSide() {
+    if (!this.organ) return;
+    const side = this.cutAxis || this.dissection ? THREE.DoubleSide : THREE.FrontSide;
+    this.materials(this.organ).forEach((material) => {
+      // The slice shader is compiled on first opening, not on every load.
+      if (side === THREE.DoubleSide) patchCapMaterial(material, this.capUniforms, this.organIndex);
+      if (material.side === side) return;
+      material.side = side;
+      material.needsUpdate = true;
+    });
+    this.dirty = true;
+  }
+
+  private opacity = 1;
+
+  /** Ghosts the specimen so a slice or the far side shows through it. */
+  setOpacity(value: number) {
+    this.opacity = THREE.MathUtils.clamp(value, 0.08, 1);
+    if (!this.fadeTween) this.applyOpacity();
+  }
+
+  private applyOpacity() {
+    const organ = this.organ;
+    if (!organ) return;
+    const ghost = this.opacity < 0.999;
+    this.materials(organ).forEach((material) => {
+      material.transparent = ghost;
+      material.opacity = this.opacity;
+      material.depthWrite = true;
+      material.needsUpdate = true;
+    });
+    // Same trick as the intro fade: resolve each pixel to its nearest surface.
+    this.setDepthPrepass(organ, ghost);
+    this.dirty = true;
+  }
+
+  setActivity(enabled: boolean) {
+    this.activity.group.visible = enabled;
     this.dirty = true;
   }
 
@@ -664,8 +879,71 @@ export class AnatomyViewer {
     return enabled;
   }
 
+  /**
+   * Pulls the specimen apart into its named structures. `amount` is 0–1;
+   * returning to 0 restores the intact mesh.
+   */
+  setDissection(amount: number) {
+    const organ = this.organ;
+    if (!organ) return;
+    const target = THREE.MathUtils.clamp(amount, 0, 1);
+    if (target > 0 && !this.dissection) {
+      this.dissection = buildDissection(
+        organ,
+        this.hotspots.list.map((marker) => ({ id: marker.hotspot.id, point: marker.home })),
+      );
+      organ.pivot.add(this.dissection.group);
+      organ.meshes.forEach((mesh) => (mesh.visible = false));
+      // Opened pieces expose their inside; the cap shader paints it as tissue.
+      this.syncSide();
+    }
+    if (!this.dissection) return;
+    this.dissectTween?.kill();
+    this.busy(0.8);
+    // Step back as the pieces spread so they stay in frame.
+    this.tween(this.camera.position, {
+      z: THREE.MathUtils.clamp(HOME_CAMERA.z + target * 2.2, 4.8, 12),
+      duration: 0.7,
+      ease: "power2.inOut",
+    });
+    this.dissectTween = gsap.to(this.dissectState, {
+      amount: target,
+      duration: 0.7,
+      ease: "power2.inOut",
+      onUpdate: () => {
+        if (!this.dissection) return;
+        this.hotspots.setOffsets(this.dissection.apply(this.dissectState.amount));
+        this.dirty = true;
+      },
+      onComplete: () => {
+        this.dissectTween = null;
+        if (target === 0) this.endDissection();
+      },
+    });
+  }
+
+  private endDissection() {
+    this.dissectTween?.kill();
+    this.dissectTween = null;
+    this.dissectState.amount = 0;
+    if (!this.dissection) return;
+    this.dissection.dispose();
+    this.dissection = null;
+    this.hotspots.setOffsets(null);
+    if (this.organ) {
+      this.organ.meshes.forEach((mesh) => (mesh.visible = true));
+      this.syncSide();
+    }
+    this.dirty = true;
+  }
+
   dispose() {
     this.disposed = true;
+    this.endDissection();
+    this.cutTween?.kill();
+    this.bursts.dispose();
+    this.warmMaterials.forEach((list) => list.forEach((material) => material.dispose()));
+    this.activity.dispose();
     this.loadRequest += 1;
     cancelAnimationFrame(this.frame);
     gsap.killTweensOf(this.camera.position);

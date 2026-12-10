@@ -11,9 +11,16 @@ import {
   Search,
   Check,
   Crosshair,
+  ExternalLink,
+  Orbit,
+  Minimize2,
+  Scissors,
   Sparkles,
+  Tags,
   X,
 } from "lucide-react";
+import { encyclopediaUrl, type LabDictionary } from "../i18n/lab";
+import { ListenButton, type useNarrator } from "./StudyLab";
 import type { Hotspot, Organ } from "../i18n/merge";
 import { format, type UiDictionary } from "../i18n/types";
 import type { AnatomyViewer } from "../lib/three/viewer";
@@ -27,6 +34,9 @@ type Props = {
   onCompare: () => void;
   quizActive: boolean;
   onQuizExit: () => void;
+  lab: LabDictionary;
+  narrator: ReturnType<typeof useNarrator>;
+  locale: string;
 };
 
 /** Fisher–Yates. The quiz asks for every structure once, in a fresh order. */
@@ -162,8 +172,28 @@ function useAuthoringFlag() {
   );
 }
 
-export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCompare, quizActive, onQuizExit }: Props) {
+type DissectMode = "front" | "top" | "side" | "explode";
+/** Cards in the dissection panel; `null` is the intact, external view. */
+const DISSECT_CARDS: { id: DissectMode | null; key: "external" | DissectMode }[] = [
+  { id: null, key: "external" },
+  { id: "front", key: "front" },
+  { id: "side", key: "side" },
+  { id: "top", key: "top" },
+  { id: "explode", key: "explode" },
+];
+
+export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCompare, quizActive, onQuizExit, lab, narrator, locale }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLElement>(null);
+  // One dissection at a time: a cut along a plane, or the exploded view.
+  const [dissectMode, setDissectMode] = useState<DissectMode | null>(null);
+  const [dissect, setDissect] = useState(0.5);
+  const [activity, setActivity] = useState(false);
+  const [opacity, setOpacity] = useState(1);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const dissectOpen = panelOpen;
+  const [showLabels, setShowLabels] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const viewerRef = useRef<AnatomyViewer | null>(null);
   const organRef = useRef(organ);
   const autoRotateRef = useRef(autoRotate);
@@ -246,6 +276,49 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
     };
   }, []);
 
+  // The viewer drops any dissection when the specimen changes; mirror that.
+  const [shownOrgan, setShownOrgan] = useState(organ.id);
+  if (shownOrgan !== organ.id) {
+    setShownOrgan(organ.id);
+    setDissectMode(null);
+  }
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    if (dissectMode === "explode") {
+      viewer.setCut(null);
+      viewer.setDissection(dissect);
+    } else {
+      viewer.setDissection(0);
+      viewer.setCut(dissectMode, dissect);
+    }
+  }, [dissectMode, dissect]);
+
+  useEffect(() => viewerRef.current?.setActivity(activity), [activity]);
+  // A newly loaded specimen picks the current transparency up after its fade.
+  useEffect(() => viewerRef.current?.setOpacity(opacity), [opacity, organ]);
+
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === shellRef.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+      return;
+    }
+    // Fullscreen is for looking at the specimen big, so name every part.
+    setShowLabels(true);
+    void shellRef.current?.requestFullscreen?.().catch(() => {});
+  };
+
+  const labelsRef = useCallback((node: HTMLDivElement | null) => {
+    viewerRef.current?.attachLabels(node);
+  }, []);
+
   useEffect(() => {
     viewerRef.current?.setOrgan(organ.model, organ.hotspots, organ.accent).catch(() => {
       setLoading(false);
@@ -272,12 +345,28 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
     if (tool === "rotate") onAutoRotate(!autoRotate);
     if (tool === "zoom") viewer.zoom(-1);
     if (tool === "isolate") setActiveTool(viewer.toggleIsolate() ? tool : null);
-    if (tool === "section") setActiveTool(viewer.toggleCrossSection() ? tool : null);
+    if (tool === "section") {
+      setDissectMode(dissectMode === "top" ? null : "top");
+      setDissect(0.5);
+    }
     if (tool === "layers") setActiveTool(viewer.toggleLayers() ? tool : null);
     if (tool === "compare") onCompare();
+    if (tool === "dissect") {
+      // The eye's optic axis lies flat, so a horizontal slice shows it whole.
+      setPanelOpen(!panelOpen);
+      setDissectMode(panelOpen ? null : organ.id === "eyeball" ? "top" : "front");
+      setDissect(0.5);
+    }
+    if (tool === "activity") setActivity(!activity);
+    if (tool === "labels") setShowLabels(!showLabels);
+    if (tool === "fullscreen") toggleFullscreen();
     if (tool === "reset") {
       viewer.reset();
       setActiveTool(null);
+      setDissectMode(null);
+      setPanelOpen(false);
+      setActivity(false);
+      setOpacity(1);
     }
   };
 
@@ -287,12 +376,24 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
     { id: "isolate", label: t.tools.isolate, icon: CircleDashed },
     { id: "section", label: t.tools.section, icon: ScanLine },
     { id: "layers", label: t.tools.layers, icon: Layers3 },
+    { id: "dissect", label: lab.dissect, icon: Scissors },
+    { id: "labels", label: lab.labels, icon: Tags },
+    { id: "activity", label: lab.activity, icon: Orbit },
+    { id: "fullscreen", label: fullscreen ? lab.exitFullscreen : lab.fullscreen, icon: fullscreen ? Minimize2 : Maximize2 },
     { id: "compare", label: t.tools.compare, icon: Box },
     { id: "reset", label: t.tools.reset, icon: RotateCcw },
   ];
+  const isActive = (id: string) =>
+    activeTool === id ||
+    (id === "compare" && compare) ||
+    (id === "dissect" && dissectOpen) ||
+    (id === "section" && dissectMode === "top") ||
+    (id === "activity" && activity) ||
+    (id === "labels" && showLabels) ||
+    (id === "fullscreen" && fullscreen);
 
   return (
-    <section className="viewer-shell" aria-label={format(t.viewer.title, { organ: organ.name })}>
+    <section ref={shellRef} className={`viewer-shell ${fullscreen ? "is-fullscreen" : ""}`} aria-label={format(t.viewer.title, { organ: organ.name })}>
       <div className="viewer-glow" style={{ "--organ-accent": organ.accent } as React.CSSProperties} />
       <div ref={mountRef} className="three-mount" />
 
@@ -301,9 +402,9 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
           <button
             key={id}
             type="button"
-            className={`tool-button ${(activeTool === id || (id === "compare" && compare)) ? "active" : ""}`}
+            className={`tool-button ${isActive(id) ? "active" : ""}`}
             onClick={() => handleTool(id)}
-            aria-pressed={activeTool === id || (id === "compare" && compare)}
+            aria-pressed={isActive(id)}
             title={label}
           >
             <Icon size={19} strokeWidth={1.65} />
@@ -312,7 +413,77 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
         ))}
       </div>
 
-      {!quizActive && (
+      {dissectOpen && (
+        <div className="dissect-panel" role="group" aria-label={lab.dissectTitle}>
+          <header><Scissors size={14} /> {lab.dissectTitle}</header>
+          <div className="dissect-views">
+            <label className="dissect-check">
+              <input type="checkbox" checked={showLabels} onChange={() => setShowLabels(!showLabels)} />
+              <span>{lab.annotations}</span>
+            </label>
+            <label className="dissect-depth">
+              <span>{lab.transparency}</span>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                value={Math.round(opacity * 100)}
+                onChange={(event) => setOpacity(Number(event.target.value) / 100)}
+                aria-label={lab.transparency}
+              />
+              <b><bdi dir="ltr">{Math.round(opacity * 100)}%</bdi></b>
+            </label>
+            <p>{lab.singlePiece}</p>
+          </div>
+          <div className="dissect-cards">
+            {DISSECT_CARDS.map(({ id, key }) => (
+              <button
+                key={key}
+                type="button"
+                className={`dissect-card ${dissectMode === id ? "active" : ""}`}
+                data-mode={key}
+                aria-pressed={dissectMode === id}
+                onClick={() => {
+                  setDissectMode(id);
+                  setDissect(id === "explode" ? 1 : 0.5);
+                }}
+              >
+                <span className="dissect-thumb" style={{ "--cut-accent": organ.accent } as React.CSSProperties}>
+                  {organ.illustrated
+                    ? <img src={`/anatomy/${organ.id}/thumb.webp`} alt="" />
+                    : <i>{organ.icon}</i>}
+                  {key === "explode" && organ.illustrated && <img className="half" src={`/anatomy/${organ.id}/thumb.webp`} alt="" />}
+                </span>
+                <span>{lab.modes[key]}</span>
+              </button>
+            ))}
+          </div>
+          {dissectMode && <label className="dissect-depth">
+            <span>{dissectMode === "explode" ? lab.separated : lab.depth}</span>
+            <input
+              type="range"
+              min={0}
+              max={dissectMode === "explode" ? 100 : 90}
+              value={Math.round(dissect * 100)}
+              onChange={(event) => setDissect(Number(event.target.value) / 100)}
+              aria-label={lab.dissectHint}
+            />
+            <b><bdi dir="ltr">{Math.round(dissect * 100)}%</bdi></b>
+          </label>}
+        </div>
+      )}
+
+      {showLabels && !quizActive && (
+        <div className="label-layer" ref={labelsRef} key={organ.id} aria-hidden>
+          {organ.hotspots.map((hotspot) => (
+            <span key={hotspot.id} data-hotspot={hotspot.id} style={{ "--hotspot-color": hotspot.color } as React.CSSProperties}>
+              {hotspot.label}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {!quizActive && !fullscreen && (
       <aside className="tip-note" aria-label={t.viewer.tip}>
         <span><Sparkles size={15} /> {t.viewer.tip}</span>
         <p>{t.viewer.tipDrag}<br />{t.viewer.tipScroll}<br />{t.viewer.tipClick}</p>
@@ -327,6 +498,12 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
             </button>
             <b>{selected.label}</b>
             <small>{selected.detail}</small>
+            <span className="callout-actions">
+              <ListenButton id={`hotspot-${selected.id}`} text={`${selected.label}. ${selected.detail}`} narrator={narrator} lab={lab} compact />
+              <a href={encyclopediaUrl(locale, selected.label)} target="_blank" rel="noreferrer">
+                {lab.readMore} <ExternalLink size={10} />
+              </a>
+            </span>
           </div>
         </div>
       )}

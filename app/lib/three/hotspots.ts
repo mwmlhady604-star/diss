@@ -7,6 +7,8 @@ export type Marker = {
   pulse: THREE.Sprite;
   /** The point on the mesh this marker belongs to, in pivot space. */
   anchor: THREE.Vector3;
+  /** The anchor before any dissection offset — what `anchor` returns to. */
+  home: THREE.Vector3;
   /** Current facing/occlusion fade, 0–1. */
   opacity: number;
   /** Hover + selection emphasis, 0–1. */
@@ -166,7 +168,7 @@ export class HotspotLayer {
       pulse.renderOrder = 10;
 
       this.group.add(pulse, dot);
-      this.markers.push({ hotspot, dot, pulse, anchor: anchors[index].clone(), opacity: 0, emphasis: 0 });
+      this.markers.push({ hotspot, dot, pulse, anchor: anchors[index].clone(), home: anchors[index].clone(), opacity: 0, emphasis: 0 });
     });
 
     this.group.position.set(0, 0, 0);
@@ -176,6 +178,22 @@ export class HotspotLayer {
 
   flash(id: string, correct: boolean) {
     this.flashes.set(id, { correct, until: this.time + FLASH_SECONDS });
+  }
+
+  private clip: THREE.Plane | null = null;
+
+  /** While the specimen is sliced, dots on the removed side fade out. */
+  setClip(plane: THREE.Plane | null) {
+    this.clip = plane;
+  }
+
+  /** Moves each dot with its dissected piece. Offsets are in pivot space. */
+  setOffsets(offsets: Map<string, THREE.Vector3> | null) {
+    this.markers.forEach((marker) => {
+      marker.anchor.copy(marker.home);
+      const offset = offsets?.get(marker.hotspot.id);
+      if (offset) marker.anchor.add(offset);
+    });
   }
 
   clearFlash() {
@@ -232,7 +250,9 @@ export class HotspotLayer {
       const radius = this.outward.length();
       this.toCamera.copy(camera.position).sub(this.world).normalize();
       const facing = radius > 1e-4 ? this.outward.divideScalar(radius).dot(this.toCamera) : 1;
-      const target = THREE.MathUtils.smoothstep(facing, -0.05, 0.3);
+      // A structure the blade has cut away has nothing left to point at.
+      const kept = this.clip ? THREE.MathUtils.smoothstep(this.clip.distanceToPoint(this.world), -0.05, 0.05) : 1;
+      const target = THREE.MathUtils.smoothstep(facing, -0.05, 0.3) * kept;
 
       const active = marker.hotspot.id === selectedId || marker.hotspot.id === hoveredId;
       const emphasisTarget = active ? 1 : 0;
