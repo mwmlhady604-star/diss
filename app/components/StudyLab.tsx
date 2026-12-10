@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { narrationKey } from "../lib/narration";
+import recordings from "../lib/narration-manifest.json";
 import { BookMarked, Check, ExternalLink, FileText, ListChecks, NotebookPen, Square, Trash2, Volume2, X } from "lucide-react";
 import type { OrganId } from "../lib/anatomy-data";
 import type { Organ } from "../i18n/merge";
@@ -27,6 +29,14 @@ function voicesSnapshot() {
 export function useNarrator(lang: string) {
   const voiceCount = useSyncExternalStore(subscribeVoices, voicesSnapshot, () => 0);
   const [speakingKey, setSpeakingKey] = useState<string | null>(null);
+  const locale = lang.split("-")[0].toLowerCase();
+  // Recorded narrations play the same natural voice on every device; the
+  // browser's own voice is only the fallback for text without a recording.
+  const recorded = useMemo(
+    () => new Set<string>((recordings as Record<string, string[]>)[locale] ?? []),
+    [locale],
+  );
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const voice = useMemo(() => {
     if (!voiceCount) return null;
@@ -42,28 +52,71 @@ export function useNarrator(lang: string) {
     );
   }, [voiceCount, lang]);
 
-  const stop = useCallback(() => {
+  const silence = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
-    setSpeakingKey(null);
   }, []);
 
-  const speak = useCallback((key: string, text: string) => {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
+  const stop = useCallback(() => {
+    silence();
+    setSpeakingKey(null);
+  }, [silence]);
+
+  const speakWithBrowser = useCallback((key: string, text: string) => {
+    if (!("speechSynthesis" in window)) {
+      setSpeakingKey((current) => (current === key ? null : current));
+      return;
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = voice?.lang ?? lang;
     if (voice) utterance.voice = voice;
     utterance.rate = 0.98;
     utterance.onend = () => setSpeakingKey((current) => (current === key ? null : current));
     utterance.onerror = () => setSpeakingKey((current) => (current === key ? null : current));
-    setSpeakingKey(key);
     window.speechSynthesis.speak(utterance);
   }, [voice, lang]);
+
+  const speak = useCallback((key: string, text: string) => {
+    silence();
+    setSpeakingKey(key);
+    const file = narrationKey(text);
+    if (!recorded.has(file)) {
+      speakWithBrowser(key, text);
+      return;
+    }
+    const audio = new Audio(`/audio/${locale}/${file}.mp3`);
+    audioRef.current = audio;
+    const done = () => {
+      if (audioRef.current === audio) audioRef.current = null;
+      setSpeakingKey((current) => (current === key ? null : current));
+    };
+    audio.onended = done;
+    audio.onerror = () => {
+      if (audioRef.current !== audio) return;
+      audioRef.current = null;
+      speakWithBrowser(key, text);
+    };
+    audio.play().catch(() => {
+      if (audioRef.current !== audio) return;
+      audioRef.current = null;
+      speakWithBrowser(key, text);
+    });
+  }, [silence, recorded, locale, speakWithBrowser]);
 
   // Never keep talking about an organ the learner has left.
   useEffect(() => stop, [stop]);
 
-  return { speak, stop, speakingKey, missingVoice: voiceCount > 0 && !voice, supported: voiceCount > 0 };
+  const hasRecordings = recorded.size > 0;
+  return {
+    speak,
+    stop,
+    speakingKey,
+    missingVoice: !hasRecordings && voiceCount > 0 && !voice,
+    supported: hasRecordings || voiceCount > 0,
+  };
 }
 
 export function ListenButton({
@@ -90,15 +143,7 @@ export function ListenButton({
   );
 }
 
-export function narrationFor(organ: Organ, t: UiDictionary) {
-  return [
-    `${organ.name}. ${organ.description}`,
-    `${t.info.function}: ${organ.function}.`,
-    `${t.info.location}: ${organ.location}.`,
-    `${t.info.size}: ${organ.size}. ${t.info.weight}: ${organ.weight}.`,
-    `${t.info.medical}: ${organ.medical}`,
-  ].join(" ");
-}
+export { narrationFor, hotspotNarration } from "../lib/narration";
 
 // ------------------------------------------------------------------ sources
 
