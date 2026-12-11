@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { disposeObject } from "./dispose";
+import { isAtlas, styleAtlas } from "./atlas";
 
 /** Edge length of the cube every organ is normalised into, so hotspot
  *  coordinates authored in `anatomy-data` mean the same thing for each model. */
@@ -85,6 +86,11 @@ export class AnatomyAssetManager {
     pivot.add(model);
     pivot.rotation.set(0.05, -0.28, 0);
 
+    // Segmented atlas models ship geometry only; colour each structure.
+    const found: THREE.Mesh[] = [];
+    model.traverse((child) => child instanceof THREE.Mesh && found.push(child));
+    if (isAtlas(found)) styleAtlas(found);
+
     const meshes: THREE.Mesh[] = [];
     model.traverse((child) => {
       if (!(child instanceof THREE.Mesh)) return;
@@ -159,6 +165,7 @@ export class AnatomyAssetManager {
     organ.pivot.rotation.set(0.05, -0.28, 0);
     organ.pivot.position.set(0, 0, 0);
     organ.meshes.forEach((mesh) => {
+      mesh.visible = true;
       this.forEachMaterial(mesh, (material) => {
         material.transparent = false;
         material.opacity = 1;

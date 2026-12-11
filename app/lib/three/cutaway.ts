@@ -82,12 +82,16 @@ export function createCapUniforms(): CapUniforms {
   };
 }
 
+/** Cap branch for segmented atlas models (any `*-atlas.glb`). */
+export const ATLAS_CAP = 10;
+
 const ORGAN_INDEX: Record<string, number> = {
   heart: 1, brain: 2, lungs: 3, liver: 4, kidneys: 5, eyeball: 6, intestine: 7, pancreas: 8, skin: 9,
 };
 
 export function organIndexFromUrl(url: string) {
   const name = url.split("/").pop()?.replace(/\.glb$/, "") ?? "";
+  if (name.endsWith("-atlas")) return ATLAS_CAP;
   return ORGAN_INDEX[name] ?? 0;
 }
 
@@ -291,8 +295,15 @@ export function patchCapMaterial(material: THREE.Material, uniforms: CapUniforms
               }
             }
           }
+          #if CAP_ORGAN == ${ATLAS_CAP}
+          // Segmented models: every structure is its own closed mesh, so the
+          // cut face simply shows that structure's own colour, as in an atlas.
+          vec3 capTint = diffuse * (0.72 + 0.28 * smoothstep(0.0, 0.06, capThick));
+          gl_FragColor = vec4(clamp(capTint, 0.0, 1.0), gl_FragColor.a);
+          #else
           vec3 capLocal = (uCapInv * vec4(capPoint, 1.0)).xyz / 1.9;
           gl_FragColor = vec4(capPattern(capLocal, capThick), gl_FragColor.a);
+          #endif
         }`,
       );
   };

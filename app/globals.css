@@ -988,3 +988,41 @@ button.organ-card-image:focus-visible { outline: 2px solid #8b6fc4; outline-offs
 .dissect-card[data-mode="explode"] .dissect-thumb img { position: absolute; clip-path: inset(0 52% 0 0); transform: translateX(-5px) rotate(-8deg); }
 .dissect-card[data-mode="explode"] .dissect-thumb img.half { clip-path: inset(0 0 0 52%); transform: translateX(5px) rotate(8deg); }
 .dissect-panel { user-select: none; }
+
+/* Layers panel for segmented (atlas) models. */
+.layers-panel {
+  position: absolute; z-index: 4; inset-inline-end: 16px; top: 16px; width: 290px; max-height: calc(100% - 32px);
+  display: flex; flex-direction: column; padding: 12px; border: 1px solid var(--line); border-radius: 16px;
+  background: rgba(255,251,245,.95); backdrop-filter: blur(14px); box-shadow: 0 14px 34px rgba(75,54,40,.12);
+  animation: modal-in .3s ease; user-select: none;
+}
+.viewer-shell:has(.dissect-panel) .layers-panel { top: auto; bottom: 16px; max-height: 46%; }
+.viewer-shell:has(.layers-panel) .tip-note { display: none; }
+.layers-panel header { display: flex; align-items: center; gap: 6px; font: 500 14px var(--font-serif), serif; }
+.layers-panel header svg { color: var(--coral); }
+.layers-close { margin-inline-start: auto; display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.layers-panel > p { margin: 6px 0 8px; color: var(--muted); font-size: 10px; line-height: 1.45; }
+.layers-actions { display: flex; gap: 6px; margin-bottom: 8px; }
+.layers-actions button { flex: 1; min-height: 30px; border: 1px solid var(--line); border-radius: 999px; background: white; color: var(--ink); font-size: 11px; cursor: pointer; }
+.layers-actions button:first-child { border-color: var(--coral); color: var(--coral); background: rgba(238,124,106,.08); }
+.layers-list { overflow-y: auto; scrollbar-width: thin; padding-inline-end: 2px; }
+.layers-list h4 { margin: 8px 0 4px; color: var(--muted); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.layer-row { display: grid; grid-template-columns: 24px 10px 1fr 82px; align-items: center; gap: 7px; padding: 3px 4px; border-radius: 9px; font-size: 11.5px; }
+.layer-row.is-selected { background: rgba(238,124,106,.1); }
+.layer-row.is-hidden span { color: var(--muted); text-decoration: line-through; }
+.layer-row i { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.layer-row input { width: 100%; accent-color: var(--coral); }
+.layer-eye { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; }
+.layer-row.is-hidden .layer-eye { color: var(--muted); }
+.layers-credit { margin-top: 8px; color: var(--muted); font-size: 9px; }
+.part-card {
+  position: absolute; z-index: 5; left: 50%; top: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 9px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 999px;
+  background: rgba(255,251,245,.95); backdrop-filter: blur(14px); box-shadow: 0 10px 26px rgba(75,54,40,.12); font-size: 13px;
+  animation: modal-in .25s ease;
+}
+.part-card i { width: 12px; height: 12px; border-radius: 50%; background: var(--hotspot-color); }
+.part-card b { font: 500 15px var(--font-serif), serif; }
+.part-card a { color: var(--coral); font-size: 10.5px; text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.part-card button { display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.model-credit { text-transform: none; letter-spacing: 0; font-size: 9px; }

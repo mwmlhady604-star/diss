@@ -47,6 +47,10 @@ export const organs: OrganContentDictionary = {
       parietal: { label: "الفص الجداري", detail: "دمج الإحساس" },
       temporal: { label: "الفص الصدغي", detail: "الذاكرة والسمع" },
       cerebellum: { label: "المخيخ", detail: "التوازن والتناسق" },
+      occipital: { label: "الفص القذالي", detail: "الرؤية" },
+      hippocampus: { label: "الحُصين", detail: "تكوين الذكريات الجديدة" },
+      ventricles: { label: "البطينات الدماغية", detail: "تجاويف مملوءة بالسائل الدماغي الشوكي" },
+      brainstem: { label: "جذع الدماغ", detail: "التنفس ونبض القلب والوعي" },
     },
   },
   lungs: {

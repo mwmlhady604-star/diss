@@ -47,6 +47,10 @@ export const organs: OrganContentDictionary = {
       "parietal": { label: "Parietal Lobe", detail: "Sensory integration" },
       "temporal": { label: "Temporal Lobe", detail: "Memory & hearing" },
       "cerebellum": { label: "Cerebellum", detail: "Balance & coordination" },
+      "occipital": { label: "Occipital Lobe", detail: "Vision" },
+      "hippocampus": { label: "Hippocampus", detail: "Forms new memories" },
+      "ventricles": { label: "Ventricles", detail: "Cavities filled with cerebrospinal fluid" },
+      "brainstem": { label: "Brainstem", detail: "Breathing, heart rate & consciousness" },
     },
   },
   lungs: {

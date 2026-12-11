@@ -12,6 +12,8 @@ import {
   Check,
   Crosshair,
   ExternalLink,
+  Eye,
+  EyeOff,
   Orbit,
   Minimize2,
   Scissors,
@@ -24,6 +26,7 @@ import { ListenButton, type useNarrator } from "./StudyLab";
 import type { Hotspot, Organ } from "../i18n/merge";
 import { format, type UiDictionary } from "../i18n/types";
 import type { AnatomyViewer } from "../lib/three/viewer";
+import { ATLAS_LAYERS, atlasColor, type AtlasPart } from "../lib/three/atlas";
 
 type Props = {
   organ: Organ;
@@ -203,6 +206,13 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
   const [progress, setProgress] = useState(0);
   const [slowLoad, setSlowLoad] = useState(false);
   const [activeTool, setActiveTool] = useState<string | null>(null);
+  // Segmented (atlas) models: real structures that can be faded or hidden.
+  const [parts, setParts] = useState<AtlasPart[]>([]);
+  const [selectedPart, setSelectedPart] = useState<AtlasPart | null>(null);
+  const [partOpacity, setPartOpacity] = useState<Partial<Record<AtlasPart, number>>>({});
+  const [hiddenParts, setHiddenParts] = useState<AtlasPart[]>([]);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const isAtlas = parts.length > 0;
 
   // Opt-in coordinate probe for placing hotspots — not a user-facing feature.
   const authoring = useAuthoringFlag();
@@ -257,6 +267,15 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
         },
         onPick: (hotspot) => pickRef.current(hotspot),
         onAuthorPoint: (point) => authorRef.current(point),
+        onParts: (list) => {
+          // A new specimen starts with every structure shown.
+          setParts(list);
+          setPartOpacity({});
+          setHiddenParts([]);
+          setSelectedPart(null);
+          if (!list.length) setLayersOpen(false);
+        },
+        onPart: setSelectedPart,
       });
       viewerRef.current = viewer;
       viewer.setCanvasLabel(canvasLabelRef.current);
@@ -349,7 +368,10 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
       setDissectMode(dissectMode === "top" ? null : "top");
       setDissect(0.5);
     }
-    if (tool === "layers") setActiveTool(viewer.toggleLayers() ? tool : null);
+    if (tool === "layers") {
+      if (isAtlas) setLayersOpen(!layersOpen);
+      else setActiveTool(viewer.toggleLayers() ? tool : null);
+    }
     if (tool === "compare") onCompare();
     if (tool === "dissect") {
       // The eye's optic axis lies flat, so a horizontal slice shows it whole.
@@ -367,7 +389,43 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
       setPanelOpen(false);
       setActivity(false);
       setOpacity(1);
+      viewer.resetParts();
+      setPartOpacity({});
+      setHiddenParts([]);
+      viewer.clearPart();
     }
+  };
+
+  const changePartOpacity = (part: AtlasPart, value: number) => {
+    viewerRef.current?.setPartOpacity(part, value);
+    setPartOpacity((current) => ({ ...current, [part]: value }));
+  };
+
+  const togglePart = (part: AtlasPart) => {
+    const hidden = hiddenParts.includes(part);
+    viewerRef.current?.setPartVisible(part, hidden);
+    setHiddenParts((current) => (hidden ? current.filter((item) => item !== part) : [...current, part]));
+  };
+
+  /** Ghost the cortex and white matter so the deep structures show. */
+  const seeInside = () => {
+    const ghosts: Partial<Record<AtlasPart, number>> = {
+      frontal: 0.14, parietal: 0.14, temporal: 0.14, occipital: 0.14, insula: 0.2, limbic: 0.3,
+      whiteMatter: 0.12, internalCapsule: 0.5,
+    };
+    const next: Partial<Record<AtlasPart, number>> = {};
+    parts.forEach((part) => {
+      const value = ghosts[part] ?? 1;
+      viewerRef.current?.setPartOpacity(part, value);
+      next[part] = value;
+    });
+    setPartOpacity(next);
+  };
+
+  const showAllParts = () => {
+    viewerRef.current?.resetParts();
+    setPartOpacity({});
+    setHiddenParts([]);
   };
 
   const tools = [
@@ -390,6 +448,7 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
     (id === "section" && dissectMode === "top") ||
     (id === "activity" && activity) ||
     (id === "labels" && showLabels) ||
+    (id === "layers" && layersOpen) ||
     (id === "fullscreen" && fullscreen);
 
   return (
@@ -433,7 +492,7 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
               />
               <b><bdi dir="ltr">{Math.round(opacity * 100)}%</bdi></b>
             </label>
-            <p>{lab.singlePiece}</p>
+            <p>{isAtlas ? lab.layers.realModel : lab.singlePiece}</p>
           </div>
           <div className="dissect-cards">
             {DISSECT_CARDS.map(({ id, key }) => (
@@ -470,6 +529,71 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
             />
             <b><bdi dir="ltr">{Math.round(dissect * 100)}%</bdi></b>
           </label>}
+        </div>
+      )}
+
+      {isAtlas && layersOpen && !quizActive && (
+        <div className="layers-panel" role="group" aria-label={lab.layers.title}>
+          <header>
+            <Layers3 size={14} /> {lab.layers.title}
+            <button type="button" className="layers-close" onClick={() => setLayersOpen(false)} aria-label={t.modal.close}><X size={13} /></button>
+          </header>
+          <p>{lab.layers.hint}</p>
+          <div className="layers-actions">
+            <button type="button" onClick={seeInside}>{lab.layers.inside}</button>
+            <button type="button" onClick={showAllParts}>{lab.layers.showAll}</button>
+          </div>
+          <div className="layers-list">
+            {ATLAS_LAYERS.map((group) => {
+              const present = group.parts.filter((part) => parts.includes(part));
+              if (!present.length) return null;
+              return (
+                <section key={group.id}>
+                  <h4>{lab.layers.groups[group.id]}</h4>
+                  {present.map((part) => {
+                    const hidden = hiddenParts.includes(part);
+                    const value = Math.round((partOpacity[part] ?? 1) * 100);
+                    return (
+                      <div key={part} className={`layer-row ${hidden ? "is-hidden" : ""} ${selectedPart === part ? "is-selected" : ""}`}>
+                        <button
+                          type="button"
+                          className="layer-eye"
+                          onClick={() => togglePart(part)}
+                          aria-pressed={!hidden}
+                          title={hidden ? lab.layers.show : lab.layers.hide}
+                        >
+                          {hidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                        </button>
+                        <i style={{ background: atlasColor(part) }} />
+                        <span>{lab.parts[part]}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={value}
+                          disabled={hidden}
+                          onChange={(event) => changePartOpacity(part, Number(event.target.value) / 100)}
+                          aria-label={`${lab.parts[part]} ${lab.transparency}`}
+                        />
+                      </div>
+                    );
+                  })}
+                </section>
+              );
+            })}
+          </div>
+          <small className="layers-credit">{lab.layers.credit}</small>
+        </div>
+      )}
+
+      {selectedPart && !quizActive && (
+        <div className="part-card" role="status" style={{ "--hotspot-color": atlasColor(selectedPart) } as React.CSSProperties}>
+          <i />
+          <b>{lab.parts[selectedPart]}</b>
+          <a href={encyclopediaUrl(locale, lab.parts[selectedPart])} target="_blank" rel="noreferrer">
+            {lab.readMore} <ExternalLink size={10} />
+          </a>
+          <button type="button" onClick={() => viewerRef.current?.clearPart()} aria-label={t.modal.close}><X size={13} /></button>
         </div>
       )}
 
@@ -568,6 +692,7 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
       <div className="view-caption">
         <span>{t.viewer.caption}</span>
         <strong>{organ.scientificName}</strong>
+        {isAtlas && <small className="model-credit">{lab.layers.credit}</small>}
       </div>
     </section>
   );

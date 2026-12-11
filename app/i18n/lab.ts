@@ -1,4 +1,5 @@
 import type { OrganId } from "../lib/anatomy-data";
+import type { AtlasPart } from "../lib/three/atlas";
 
 /**
  * Copy for the study-lab features (dissection, labels, voice, notes, quiz,
@@ -19,6 +20,11 @@ export type LabDictionary = {
   lab: { title: string; start: string; next: string; finish: string; score: string; retry: string; close: string; progress: string; correct: string; wrong: string };
   q: { function: string; location: string; weight: string; system: string; structure: string; condition: string };
   compare: { pick: string; attribute: string; system: string; size: string; weight: string; location: string; bloodSupply: string; function: string };
+  layers: {
+    title: string; hint: string; inside: string; showAll: string; groups: { cortex: string; deep: string; stem: string };
+    realModel: string; credit: string; show: string; hide: string;
+  };
+  parts: Record<AtlasPart, string>;
 };
 
 const en: LabDictionary = {
@@ -55,6 +61,20 @@ const en: LabDictionary = {
     pick: "Compare with", attribute: "", system: "System", size: "Size", weight: "Weight",
     location: "Location", bloodSupply: "Blood supply", function: "Function",
   },
+  layers: {
+    title: "Layers", hint: "Fade or hide a structure to see what lies beneath it. Click any part to name it.",
+    inside: "See inside", showAll: "Show all",
+    groups: { cortex: "Cerebral cortex", deep: "Deep structures", stem: "Brainstem & cerebellum" },
+    realModel: "Built from real segmented anatomy: every structure is its own piece.",
+    credit: "Model: BodyParts3D, © DBCLS, CC BY 4.0", show: "Show", hide: "Hide",
+  },
+  parts: {
+    frontal: "Frontal lobe", parietal: "Parietal lobe", temporal: "Temporal lobe", occipital: "Occipital lobe",
+    insula: "Insula", limbic: "Cingulate & parahippocampal gyri", hippocampus: "Hippocampus",
+    whiteMatter: "White matter", internalCapsule: "Internal capsule", ventricles: "Ventricles",
+    diencephalon: "Hypothalamus & epithalamus", midbrain: "Midbrain", pons: "Pons",
+    medulla: "Medulla oblongata", cerebellum: "Cerebellum",
+  },
 };
 
 const ar: LabDictionary = {
@@ -90,6 +110,20 @@ const ar: LabDictionary = {
   compare: {
     pick: "قارن مع", attribute: "", system: "الجهاز", size: "الحجم", weight: "الوزن",
     location: "الموقع", bloodSupply: "التروية الدموية", function: "الوظيفة",
+  },
+  layers: {
+    title: "الطبقات", hint: "اجعل أي جزء شفافاً أو أخفِه لترى ما تحته. انقر على أي جزء لمعرفة اسمه.",
+    inside: "عرض الداخل", showAll: "إظهار الكل",
+    groups: { cortex: "القشرة المخية", deep: "التراكيب العميقة", stem: "جذع الدماغ والمخيخ" },
+    realModel: "مبني من تشريح حقيقي مُقسّم: كل تركيب قطعة مستقلة.",
+    credit: "المجسم: BodyParts3D، © DBCLS، رخصة CC BY 4.0", show: "إظهار", hide: "إخفاء",
+  },
+  parts: {
+    frontal: "الفص الجبهي", parietal: "الفص الجداري", temporal: "الفص الصدغي", occipital: "الفص القذالي",
+    insula: "الفص الجزيري", limbic: "التلفيف الحزامي وجار الحُصين", hippocampus: "الحُصين",
+    whiteMatter: "المادة البيضاء", internalCapsule: "المحفظة الداخلية", ventricles: "البطينات الدماغية",
+    diencephalon: "الوطاء وفوق المهاد", midbrain: "الدماغ المتوسط", pons: "الجسر",
+    medulla: "النخاع المستطيل", cerebellum: "المخيخ",
   },
 };
 

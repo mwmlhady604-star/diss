@@ -6,6 +6,7 @@ import { AnatomyAssetManager, type LoadedOrgan } from "./loaders";
 import { HotspotLayer } from "./hotspots";
 import { buildDissection, type Dissection } from "./dissect";
 import { ActivityNetwork, ParticleBursts, createCapUniforms, organIndexFromUrl, patchCapMaterial } from "./cutaway";
+import { ATLAS_PARTS, atlasAnchor, atlasPartOf, buildAtlasExplosion, isAtlas, type AtlasPart } from "./atlas";
 
 export type CutAxis = "front" | "top" | "side";
 /** Half the fitted organ size: the slice travels from +R (intact) to -R. */
@@ -18,6 +19,10 @@ type ViewerCallbacks = {
   onPick?: (hotspot: Hotspot) => void;
   /** Authoring mode: a point on the mesh surface, in pivot space. */
   onAuthorPoint?: (point: { x: number; y: number; z: number }) => void;
+  /** Segmented models: which structures the loaded organ is made of. */
+  onParts?: (parts: AtlasPart[]) => void;
+  /** Segmented models: a structure was clicked (null when cleared). */
+  onPart?: (part: AtlasPart | null) => void;
 };
 
 const DOT_PIXELS = 34;
@@ -95,6 +100,12 @@ export class AnatomyViewer {
   private dissectState = { amount: 0 };
   private dissectTween: gsap.core.Tween | null = null;
   private labelsEl: HTMLElement | null = null;
+  /** Loaded organ is made of real segmented structures. */
+  private atlas = false;
+  private partOpacity = new Map<AtlasPart, number>();
+  private hiddenParts = new Set<AtlasPart>();
+  private selectedPart: AtlasPart | null = null;
+  private partRaycaster = new THREE.Raycaster();
 
   constructor(container: HTMLElement, callbacks: ViewerCallbacks) {
     this.container = container;
@@ -312,6 +323,20 @@ export class AnatomyViewer {
     this.scene.add(organ.pivot);
     organ.pivot.updateWorldMatrix(true, true);
 
+    // Segmented models: dots sit on the real structure they name, and every
+    // structure starts fully shown.
+    this.atlas = isAtlas(organ.meshes);
+    this.partOpacity.clear();
+    this.hiddenParts.clear();
+    this.setSelectedPart(null);
+    if (this.atlas) {
+      hotspots = hotspots.map((hotspot) => {
+        const anchor = atlasAnchor(organ, hotspot.id);
+        return anchor ? { ...hotspot, position: [anchor.x, anchor.y, anchor.z] } : hotspot;
+      });
+    }
+    this.callbacks.onParts?.(this.atlas ? this.atlasParts() : []);
+
     // Anchor the dots while the organ is still invisible, then play the intro.
     this.hotspots.attach(organ.pivot, hotspots, organ.meshes);
     this.hotspots.setPixelSize(DOT_PIXELS, this.height, CAMERA_FOV);
@@ -527,8 +552,50 @@ export class AnatomyViewer {
       if (marker) this.callbacks.onPick?.(marker.hotspot);
       return;
     }
+    if (!marker && this.atlas) {
+      // No dot hit: name the structure under the pointer. Ghosted layers are
+      // clicked through, so a faded cortex never blocks what is inside it.
+      const part = this.pickPart(event.offsetX, event.offsetY);
+      this.select(null);
+      this.setSelectedPart(part && part !== this.selectedPart ? part : null);
+      return;
+    }
+    this.setSelectedPart(null);
     this.select(marker && marker.hotspot.id !== this.selectedId ? marker.hotspot.id : null);
   };
+
+  private pickPart(px: number, py: number): AtlasPart | null {
+    if (!this.organ) return null;
+    const ndc = new THREE.Vector2((px / this.width) * 2 - 1, -(py / this.height) * 2 + 1);
+    this.partRaycaster.setFromCamera(ndc, this.camera);
+    const targets = this.organ.meshes.filter((mesh) => {
+      const part = atlasPartOf(mesh);
+      return mesh.visible && part && this.effectiveOpacity(part) >= 0.35;
+    });
+    const hits = this.partRaycaster.intersectObjects(targets, false);
+    // Respect the slice: skip hits on the side the blade removed.
+    const hit = hits.find((item) => !this.cutAxis || this.clipPlane.distanceToPoint(item.point) >= 0);
+    return hit ? atlasPartOf(hit.object) : null;
+  }
+
+  private setSelectedPart(part: AtlasPart | null) {
+    if (this.selectedPart === part) return;
+    const previous = this.selectedPart;
+    this.selectedPart = part;
+    this.organ?.meshes.forEach((mesh) => {
+      const meshPart = atlasPartOf(mesh);
+      if (meshPart !== previous && meshPart !== part) return;
+      const material = mesh.material as THREE.MeshStandardMaterial;
+      material.emissive.set(meshPart === part ? 0x5a2a18 : 0x000000);
+      material.emissiveIntensity = meshPart === part ? 0.55 : 0;
+    });
+    this.callbacks.onPart?.(part);
+    this.dirty = true;
+  }
+
+  clearPart() {
+    this.setSelectedPart(null);
+  }
 
   /**
    * Raycasts the actual mesh and reports the hit in pivot space — the same
@@ -736,12 +803,18 @@ export class AnatomyViewer {
         // Open the side the learner is looking at.
         this.cutDirection.copy(this.camera.position).sub(this.controls.target).normalize();
       } else {
-        this.cutDirection.set(axis === "top" ? 0 : 1, axis === "top" ? 1 : 0, 0);
+        // Atlas models face the camera side-on (front to the left), so their
+        // left-right axis — the sagittal normal — is Z, not X.
+        const sideAxis = this.atlas ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0);
+        if (axis === "top") this.cutDirection.set(0, 1, 0);
+        else this.cutDirection.copy(sideAxis);
         // Swing round so the learner looks into the cut face, not along it.
         const distance = this.camera.position.distanceTo(this.controls.target);
         const view = axis === "top"
           ? new THREE.Vector3(0.18, 0.9, 0.4).normalize()
-          : new THREE.Vector3(0.85, 0.22, 0.48).normalize();
+          : this.atlas
+            ? new THREE.Vector3(-0.25, 0.2, 0.95).normalize()
+            : new THREE.Vector3(0.85, 0.22, 0.48).normalize();
         this.tween(this.camera.position, {
           x: view.x * distance, y: view.y * distance, z: view.z * distance,
           duration: 0.9, ease: "power3.inOut",
@@ -846,9 +919,17 @@ export class AnatomyViewer {
     if (!this.fadeTween) this.applyOpacity();
   }
 
+  private effectiveOpacity(part: AtlasPart) {
+    return this.opacity * (this.partOpacity.get(part) ?? 1);
+  }
+
   private applyOpacity() {
     const organ = this.organ;
     if (!organ) return;
+    if (this.atlas) {
+      this.applyAtlasOpacity(organ);
+      return;
+    }
     const ghost = this.opacity < 0.999;
     this.materials(organ).forEach((material) => {
       material.transparent = ghost;
@@ -859,6 +940,54 @@ export class AnatomyViewer {
     // Same trick as the intro fade: resolve each pixel to its nearest surface.
     this.setDepthPrepass(organ, ghost);
     this.dirty = true;
+  }
+
+  /**
+   * Per-structure fading. No depth prepass here: the point of ghosting the
+   * cortex is to see the real structures behind it, so faded parts simply
+   * stop writing depth and blend over the opaque ones.
+   */
+  private applyAtlasOpacity(organ: LoadedOrgan) {
+    this.setDepthPrepass(organ, false);
+    organ.meshes.forEach((mesh) => {
+      const part = atlasPartOf(mesh);
+      if (!part) return;
+      mesh.visible = !this.hiddenParts.has(part);
+      const value = this.effectiveOpacity(part);
+      const material = mesh.material as THREE.Material;
+      const ghost = value < 0.999;
+      if (material.transparent !== ghost) material.needsUpdate = true;
+      material.transparent = ghost;
+      material.opacity = value;
+      material.depthWrite = !ghost;
+      // Ghosted shells draw after everything solid inside them.
+      mesh.renderOrder = ghost ? 2 : 0;
+    });
+    this.dirty = true;
+  }
+
+  atlasParts(): AtlasPart[] {
+    if (!this.organ || !this.atlas) return [];
+    const present = new Set(this.organ.meshes.map((mesh) => atlasPartOf(mesh)));
+    return ATLAS_PARTS.filter((part) => present.has(part));
+  }
+
+  setPartOpacity(part: AtlasPart, value: number) {
+    this.partOpacity.set(part, THREE.MathUtils.clamp(value, 0, 1));
+    if (!this.fadeTween) this.applyOpacity();
+  }
+
+  setPartVisible(part: AtlasPart, visible: boolean) {
+    if (visible) this.hiddenParts.delete(part);
+    else this.hiddenParts.add(part);
+    if (!visible && this.selectedPart === part) this.setSelectedPart(null);
+    if (!this.fadeTween) this.applyOpacity();
+  }
+
+  resetParts() {
+    this.partOpacity.clear();
+    this.hiddenParts.clear();
+    if (!this.fadeTween) this.applyOpacity();
   }
 
   setActivity(enabled: boolean) {
@@ -888,12 +1017,17 @@ export class AnatomyViewer {
     if (!organ) return;
     const target = THREE.MathUtils.clamp(amount, 0, 1);
     if (target > 0 && !this.dissection) {
-      this.dissection = buildDissection(
-        organ,
-        this.hotspots.list.map((marker) => ({ id: marker.hotspot.id, point: marker.home })),
-      );
+      if (this.atlas) {
+        // Real structures: move them apart, nothing needs cutting.
+        this.dissection = buildAtlasExplosion(organ, this.hotspots.list.map((marker) => marker.hotspot.id));
+      } else {
+        this.dissection = buildDissection(
+          organ,
+          this.hotspots.list.map((marker) => ({ id: marker.hotspot.id, point: marker.home })),
+        );
+        organ.meshes.forEach((mesh) => (mesh.visible = false));
+      }
       organ.pivot.add(this.dissection.group);
-      organ.meshes.forEach((mesh) => (mesh.visible = false));
       // Opened pieces expose their inside; the cap shader paints it as tissue.
       this.syncSide();
     }
@@ -931,7 +1065,10 @@ export class AnatomyViewer {
     this.dissection = null;
     this.hotspots.setOffsets(null);
     if (this.organ) {
-      this.organ.meshes.forEach((mesh) => (mesh.visible = true));
+      this.organ.meshes.forEach((mesh) => {
+        const part = atlasPartOf(mesh);
+        mesh.visible = !(this.atlas && part && this.hiddenParts.has(part));
+      });
       this.syncSide();
     }
     this.dirty = true;

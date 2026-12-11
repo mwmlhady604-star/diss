@@ -53,7 +53,7 @@ export const organStructures: OrganStructure[] = [
   },
   {
     id: "brain",
-    model: "/models/brain.glb",
+    model: "/models/brain-atlas.glb",
     icon: "◉",
     accent: "#c58696",
     illustrated: true,
@@ -63,6 +63,10 @@ export const organStructures: OrganStructure[] = [
       { id: "parietal", ta: "Lobus parietalis", position: [0.15, 1.1, 0.65], color: "#f2a33b" },
       { id: "temporal", ta: "Lobus temporalis", position: [0.75, -0.1, 0.82], color: "#6393d8" },
       { id: "cerebellum", ta: "Cerebellum", position: [0.72, -0.9, 0.55], color: "#d89bc4" },
+      { id: "occipital", ta: "Lobus occipitalis", position: [0, 0.2, -1.6], color: "#93b2dc" },
+      { id: "hippocampus", ta: "Hippocampus", position: [0.6, -0.3, 0], color: "#f09a4d" },
+      { id: "ventricles", ta: "Ventriculi encephali", position: [0, 0.3, 0], color: "#4b9de0" },
+      { id: "brainstem", ta: "Truncus encephali", position: [0, -1.2, -0.3], color: "#a38bcc" },
     ],
   },
   {

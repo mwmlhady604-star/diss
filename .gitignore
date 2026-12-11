@@ -41,3 +41,6 @@ next-env.d.ts
 /.wrangler/
 /outputs/
 /work/
+
+# brain atlas build intermediate (scripts/build_brain_atlas.py)
+public/models/*.raw.glb
