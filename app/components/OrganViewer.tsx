@@ -40,6 +40,9 @@ type Props = {
   lab: LabDictionary;
   narrator: ReturnType<typeof useNarrator>;
   locale: string;
+  /** Dissection panel, shared with the "Dissect" tab in the top nav. */
+  dissectOpen: boolean;
+  onDissectOpen: (open: boolean) => void;
 };
 
 /** Fisher–Yates. The quiz asks for every structure once, in a fresh order. */
@@ -185,7 +188,10 @@ const DISSECT_CARDS: { id: DissectMode | null; key: "external" | DissectMode }[]
   { id: "explode", key: "explode" },
 ];
 
-export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCompare, quizActive, onQuizExit, lab, narrator, locale }: Props) {
+export function OrganViewer({
+  organ, t, autoRotate, onAutoRotate, compare, onCompare, quizActive, onQuizExit, lab, narrator, locale,
+  dissectOpen, onDissectOpen,
+}: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLElement>(null);
   // One dissection at a time: a cut along a plane, or the exploded view.
@@ -193,8 +199,16 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
   const [dissect, setDissect] = useState(0.5);
   const [activity, setActivity] = useState(false);
   const [opacity, setOpacity] = useState(1);
-  const [panelOpen, setPanelOpen] = useState(false);
-  const dissectOpen = panelOpen;
+  // The eye's optic axis lies flat, so a horizontal slice shows it whole.
+  const defaultCut: DissectMode = organ.id === "eyeball" ? "top" : "front";
+  // Opening the panel from anywhere (toolbar or top nav) starts with a cut;
+  // closing it puts the specimen back together.
+  const [panelWasOpen, setPanelWasOpen] = useState(dissectOpen);
+  if (panelWasOpen !== dissectOpen) {
+    setPanelWasOpen(dissectOpen);
+    setDissectMode(dissectOpen ? defaultCut : null);
+    setDissect(0.5);
+  }
   const [showLabels, setShowLabels] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const viewerRef = useRef<AnatomyViewer | null>(null);
@@ -373,12 +387,7 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
       else setActiveTool(viewer.toggleLayers() ? tool : null);
     }
     if (tool === "compare") onCompare();
-    if (tool === "dissect") {
-      // The eye's optic axis lies flat, so a horizontal slice shows it whole.
-      setPanelOpen(!panelOpen);
-      setDissectMode(panelOpen ? null : organ.id === "eyeball" ? "top" : "front");
-      setDissect(0.5);
-    }
+    if (tool === "dissect") onDissectOpen(!dissectOpen);
     if (tool === "activity") setActivity(!activity);
     if (tool === "labels") setShowLabels(!showLabels);
     if (tool === "fullscreen") toggleFullscreen();
@@ -386,7 +395,7 @@ export function OrganViewer({ organ, t, autoRotate, onAutoRotate, compare, onCom
       viewer.reset();
       setActiveTool(null);
       setDissectMode(null);
-      setPanelOpen(false);
+      onDissectOpen(false);
       setActivity(false);
       setOpacity(1);
       viewer.resetParts();
