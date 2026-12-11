@@ -30,7 +30,7 @@ export type LabDictionary = {
 const en: LabDictionary = {
   dissect: "Dissect", dissectHint: "Pull the specimen apart into its structures",
   assembled: "Assembled", separated: "Separated",
-  dissectTitle: "Dissection mode", depth: "Cut depth", activity: "Live activity",
+  dissectTitle: "Dissection mode", depth: "Cut depth", activity: "Simulation",
   modes: { external: "External", front: "Front section", top: "Cross section", side: "Sagittal section", explode: "Explode" },
   annotations: "Illustrative views", transparency: "Transparency",
   singlePiece: "The model is one piece: slices paint the tissue a real cut would expose.",
@@ -80,7 +80,7 @@ const en: LabDictionary = {
 const ar: LabDictionary = {
   dissect: "تشريح", dissectHint: "فكّك العيّنة إلى أجزائها",
   assembled: "مُجمّع", separated: "مُفكّك",
-  dissectTitle: "وضع التشريح", depth: "عمق القطع", activity: "نشاط حي",
+  dissectTitle: "وضع التشريح", depth: "عمق القطع", activity: "محاكاة",
   modes: { external: "خارجي", front: "مقطع أمامي", top: "مقطع عرضي", side: "مقطع سهمي", explode: "تفكيك" },
   annotations: "العروض التوضيحية", transparency: "الشفافية",
   singlePiece: "المجسم قطعة واحدة؛ المقاطع ترسم الأنسجة التي يكشفها القطع الحقيقي.",

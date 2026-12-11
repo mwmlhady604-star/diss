@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import {
   ArrowRight,
-  BookOpen,
   Bookmark,
   BrainCircuit,
   ChevronDown,
@@ -16,6 +15,7 @@ import {
   LibraryBig,
   Microscope,
   NotebookPen,
+  Orbit,
   Play,
   Scissors,
   Search,
@@ -135,6 +135,8 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
   const [labQuiz, setLabQuiz] = useState(false);
   // The dissection panel can be opened from the top nav or the viewer toolbar.
   const [dissectOpen, setDissectOpen] = useState(false);
+  // Live-activity simulation: top-nav tab and viewer toolbar share it.
+  const [activity, setActivity] = useState(false);
   const [referenceId, setReferenceId] = useState<OrganId>("brain");
   const lab = getLab(locale.code);
   const narrator = useNarrator(locale.intl.replace("_", "-"));
@@ -193,7 +195,9 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
           <button className={dissectOpen ? "active" : ""} onClick={() => setDissectOpen(!dissectOpen)} aria-pressed={dissectOpen}>
             <Scissors size={17} /> {lab.dissect}
           </button>
-          <button onClick={() => setModal("lesson")}><BookOpen size={17} /> {t.nav.lessons}</button>
+          <button className={activity ? "active" : ""} onClick={() => setActivity(!activity)} aria-pressed={activity}>
+            <Orbit size={17} /> {lab.activity}
+          </button>
           <button><LibraryBig size={17} /> {t.nav.library}</button>
           <button className={notesOpen ? "active" : ""} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen size={17} /> {t.nav.notes}</button>
         </nav>
@@ -254,6 +258,8 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
           locale={locale.code}
           dissectOpen={dissectOpen}
           onDissectOpen={setDissectOpen}
+          activity={activity}
+          onActivity={setActivity}
         />
 
         <aside className="info-panel" ref={contentRef}>

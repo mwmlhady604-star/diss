@@ -43,6 +43,9 @@ type Props = {
   /** Dissection panel, shared with the "Dissect" tab in the top nav. */
   dissectOpen: boolean;
   onDissectOpen: (open: boolean) => void;
+  /** Live-activity simulation, shared with the "Simulation" tab in the top nav. */
+  activity: boolean;
+  onActivity: (enabled: boolean) => void;
 };
 
 /** Fisher–Yates. The quiz asks for every structure once, in a fresh order. */
@@ -190,14 +193,14 @@ const DISSECT_CARDS: { id: DissectMode | null; key: "external" | DissectMode }[]
 
 export function OrganViewer({
   organ, t, autoRotate, onAutoRotate, compare, onCompare, quizActive, onQuizExit, lab, narrator, locale,
-  dissectOpen, onDissectOpen,
+  dissectOpen, onDissectOpen, activity, onActivity,
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const shellRef = useRef<HTMLElement>(null);
   // One dissection at a time: a cut along a plane, or the exploded view.
   const [dissectMode, setDissectMode] = useState<DissectMode | null>(null);
   const [dissect, setDissect] = useState(0.5);
-  const [activity, setActivity] = useState(false);
+
   const [opacity, setOpacity] = useState(1);
   // The eye's optic axis lies flat, so a horizontal slice shows it whole.
   const defaultCut: DissectMode = organ.id === "eyeball" ? "top" : "front";
@@ -388,7 +391,7 @@ export function OrganViewer({
     }
     if (tool === "compare") onCompare();
     if (tool === "dissect") onDissectOpen(!dissectOpen);
-    if (tool === "activity") setActivity(!activity);
+    if (tool === "activity") onActivity(!activity);
     if (tool === "labels") setShowLabels(!showLabels);
     if (tool === "fullscreen") toggleFullscreen();
     if (tool === "reset") {
@@ -396,7 +399,7 @@ export function OrganViewer({
       setActiveTool(null);
       setDissectMode(null);
       onDissectOpen(false);
-      setActivity(false);
+      onActivity(false);
       setOpacity(1);
       viewer.resetParts();
       setPartOpacity({});
