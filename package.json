@@ -7,7 +7,9 @@
   },
   "scripts": {
     "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext dev",
-    "build": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
+    "build": "node scripts/model-versions.mjs && WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext build",
+    "models:version": "node scripts/model-versions.mjs",
+    "models:measure": "node scripts/measure-models.mjs",
     "build:next": "next build",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",

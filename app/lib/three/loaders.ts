@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { disposeObject } from "./dispose";
 import { isAtlas, styleAtlas } from "./atlas";
+import { fetchModel, modelSources } from "./model-source";
 
 /** Edge length of the cube every organ is normalised into, so hotspot
  *  coordinates authored in `anatomy-data` mean the same thing for each model. */
@@ -41,7 +42,7 @@ export class AnatomyAssetManager {
   /** Warms the HTTP cache so switching organs feels instant. */
   prefetch(url: string) {
     if (this.cache.has(url) || this.inflight.has(url)) return;
-    void fetch(url, { priority: "low" } as RequestInit).catch(() => {});
+    void fetch(modelSources(url)[0], { priority: "low", mode: "cors" } as RequestInit).catch(() => {});
   }
 
   /**
@@ -105,9 +106,10 @@ export class AnatomyAssetManager {
   }
 
   private async parse(url: string, onProgress?: (progress: number) => void): Promise<LoadedOrgan> {
-    const gltf = await this.loader.loadAsync(url, (event) => {
-      if (event.total > 0) onProgress?.(event.loaded / event.total);
-    });
+    // CDN first, the origin server as automatic fallback (see model-source.ts).
+    // The bytes are the same file either way, so the model is unchanged.
+    const buffer = await fetchModel(modelSources(url), onProgress);
+    const gltf = await this.loader.parseAsync(buffer, "");
 
     const model = gltf.scene;
     const box = new THREE.Box3().setFromObject(model);

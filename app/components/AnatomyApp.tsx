@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { OrganViewer } from "./OrganViewer";
 import type { OrganId } from "../lib/anatomy-data";
+import { modelSources } from "../lib/three/model-source";
 import type { LocaleConfig } from "../i18n/config";
 import { locales } from "../i18n/config";
 import { buildOrgans, indexOrgans, type Organ } from "../i18n/merge";
@@ -180,7 +181,7 @@ export function AnatomyApp({ locale, dictionary }: { locale: LocaleConfig; dicti
   const prefetchOrgan = (id: OrganId) => {
     if (id === organId || prefetched.current.has(id)) return;
     prefetched.current.add(id);
-    void fetch(organById[id].model, { priority: "low" } as RequestInit).catch(() => {});
+    void fetch(modelSources(organById[id].model)[0], { priority: "low", mode: "cors" } as RequestInit).catch(() => {});
   };
 
   return (
