@@ -698,10 +698,13 @@ export function OrganViewer({
             onError={(e) => { e.currentTarget.style.display = "none"; }}
           />
           <strong>{format(t.viewer.loading, { organ: organ.name })}</strong>
-          <div className="loader-bar" aria-hidden="true">
-            <i style={{ width: `${Math.max(8, Math.round(progress * 100))}%` }} />
+          {/* Download done ≠ ready: decoding and the GPU upload of a dense model
+              still take a moment, and a bar parked at 100% reads as frozen. So
+              past the download the bar turns into an indeterminate sweep. */}
+          <div className={`loader-bar${progress >= 1 ? " working" : ""}`} aria-hidden="true">
+            <i style={progress >= 1 ? undefined : { width: `${Math.max(8, Math.round(progress * 90))}%` }} />
           </div>
-          <span>{Math.max(8, Math.round(progress * 100))}%</span>
+          {progress < 1 && <span>{Math.max(8, Math.round(progress * 90))}%</span>}
         </div>
       )}
 
