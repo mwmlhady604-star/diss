@@ -247,12 +247,13 @@ export function OrganViewer({
     authoringRef.current = authoring;
   }, [authoring]);
 
-  // A typical organ is ready well inside a second — flashing a loading panel for
-  // that reads as jank. It only appears if the fetch is genuinely slow; the flag
-  // is cleared by onLoading when the next load starts.
+  // A cached organ is ready almost at once, and flashing a panel for that reads
+  // as jank — but on a slow connection a model takes several seconds, and an
+  // empty stage for that long feels broken. So the placeholder (the organ's own
+  // illustration + a progress bar) appears after a short beat, not a full second.
   useEffect(() => {
     if (!loading) return;
-    const timer = window.setTimeout(() => setSlowLoad(true), 900);
+    const timer = window.setTimeout(() => setSlowLoad(true), 250);
     return () => window.clearTimeout(timer);
   }, [loading]);
 
@@ -688,8 +689,18 @@ export function OrganViewer({
 
       {loading && slowLoad && (
         <div className="model-loader" role="status" aria-live="polite">
-          <div className="loader-orbit"><Maximize2 size={20} /></div>
+          {/* The organ's illustration stands in for the 3D model while it
+              downloads, so the stage is never empty. Hidden if it's missing. */}
+          <img
+            className="loader-art"
+            src={`/anatomy/${organ.id}/organ.webp`}
+            alt=""
+            onError={(e) => { e.currentTarget.style.display = "none"; }}
+          />
           <strong>{format(t.viewer.loading, { organ: organ.name })}</strong>
+          <div className="loader-bar" aria-hidden="true">
+            <i style={{ width: `${Math.max(8, Math.round(progress * 100))}%` }} />
+          </div>
           <span>{Math.max(8, Math.round(progress * 100))}%</span>
         </div>
       )}

@@ -337,6 +337,11 @@ button:focus-visible, input:focus-visible, canvas:focus-visible {
 .model-loader { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 8px; background: rgba(251,246,238,.45); backdrop-filter: blur(4px); }
 .model-loader strong { font: 500 18px var(--font-serif), serif; }
 .model-loader span { color: var(--muted); font-size: 10px; }
+.loader-art { width: min(260px, 46%); max-height: 46vh; object-fit: contain; opacity: .9; filter: drop-shadow(0 18px 24px rgba(120,80,60,.18)); animation: loader-breathe 2.2s ease-in-out infinite; }
+@keyframes loader-breathe { 50% { transform: scale(1.03); opacity: 1; } }
+.loader-bar { width: 180px; height: 4px; border-radius: 999px; background: rgba(0,0,0,.08); overflow: hidden; }
+.loader-bar i { display: block; height: 100%; border-radius: inherit; background: var(--coral); transition: width .25s ease; }
+@media (prefers-reduced-motion: reduce) { .loader-art { animation: none; } }
 .loader-orbit { width: 48px; height: 48px; border: 1px dashed var(--coral); border-radius: 50%; display: grid; place-items: center; color: var(--coral); animation: orbit 2.4s linear infinite; }
 @keyframes orbit { to { transform: rotate(360deg); } }
 
