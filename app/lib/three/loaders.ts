@@ -24,8 +24,10 @@ export class AnatomyAssetManager {
   private inflight = new Map<string, Promise<LoadedOrgan>>();
   private current: LoadedOrgan | null = null;
   private maxAnisotropy: number;
+  private renderer: THREE.WebGLRenderer;
 
   constructor(renderer: THREE.WebGLRenderer) {
+    this.renderer = renderer;
     // Anisotropy is what stops the texture detail from crawling at grazing
     // angles, which is most of the shimmer on a rotating organ.
     this.maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -42,6 +44,38 @@ export class AnatomyAssetManager {
     void fetch(url, { priority: "low" } as RequestInit).catch(() => {});
   }
 
+  /**
+   * Fully prepares an organ the visitor is likely to open next — download,
+   * decode and texture upload — and keeps it hidden in the cache, so opening
+   * it later is instant. Downloading alone (prefetch) still left several
+   * seconds of decoding and GPU upload after the click on a dense model.
+   * Never touches the organ on screen; CACHE_LIMIT bounds the memory used.
+   */
+  warm(url: string) {
+    if (this.cache.has(url) || this.inflight.has(url)) return;
+    const pending = this.parse(url);
+    this.inflight.set(url, pending);
+    pending
+      .then((organ) => {
+        // The visitor may have opened it meanwhile: load() already cached it.
+        if (this.cache.has(url)) return;
+        organ.meshes.forEach((mesh) =>
+          this.forEachMaterial(mesh, (material) => {
+            if (!(material instanceof THREE.MeshStandardMaterial)) return;
+            for (const map of [material.map, material.normalMap, material.roughnessMap]) {
+              if (map) this.renderer.initTexture(map);
+            }
+          }),
+        );
+        this.cache.set(url, organ);
+        this.evict();
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.inflight.get(url) === pending) this.inflight.delete(url);
+      });
+  }
+
   async load(url: string, onProgress?: (progress: number) => void): Promise<LoadedOrgan> {
     const cached = this.cache.get(url);
     if (cached) {
@@ -53,7 +87,11 @@ export class AnatomyAssetManager {
       return cached;
     }
 
-    const pending = this.inflight.get(url) ?? this.parse(url, onProgress);
+    const warming = this.inflight.get(url);
+    // Joining a background warm-up: it reports no progress, so show it as
+    // past the download (the bar sweeps) rather than stuck at the start.
+    if (warming) onProgress?.(1);
+    const pending = warming ?? this.parse(url, onProgress);
     this.inflight.set(url, pending);
     try {
       const organ = await pending;

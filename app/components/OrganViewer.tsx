@@ -26,6 +26,7 @@ import { ListenButton, type useNarrator } from "./StudyLab";
 import type { Hotspot, Organ } from "../i18n/merge";
 import { format, type UiDictionary } from "../i18n/types";
 import type { AnatomyViewer } from "../lib/three/viewer";
+import { organStructures } from "../lib/anatomy-data";
 import { ATLAS_LAYERS, atlasColor, type AtlasPart } from "../lib/three/atlas";
 
 type Props = {
@@ -362,6 +363,23 @@ export function OrganViewer({
       setProgress(0);
     });
   }, [organ]);
+
+  // Once this organ is on screen, quietly prepare the next ones in the library
+  // (hidden, in the asset cache) so opening them is instant instead of another
+  // multi-second download + decode. Fewer on low-memory phones, none on
+  // data saver; the asset cache caps how many organs stay in memory.
+  useEffect(() => {
+    if (loading) return;
+    const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
+    if (nav.connection?.saveData) return;
+    const count = (nav.deviceMemory ?? 4) < 4 ? 1 : 2;
+    const order = organStructures.map((item) => item.model);
+    const at = order.indexOf(organ.model);
+    const next = Array.from({ length: count }, (_, i) => order[(at + 1 + i) % order.length])
+      .filter((url) => url && url !== organ.model);
+    const timer = window.setTimeout(() => next.forEach((url) => viewerRef.current?.warm(url)), 1500);
+    return () => window.clearTimeout(timer);
+  }, [loading, organ.model]);
 
   // A spinning specimen makes "click the mitral valve" a game of chance, so the
   // quiz holds the model still and restores the user's setting on exit.

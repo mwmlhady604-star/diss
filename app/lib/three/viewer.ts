@@ -274,6 +274,11 @@ export class AnatomyViewer {
 
   // ---------------------------------------------------------------- organs
 
+  /** Prepares a model in the background (hidden) so opening it is instant. */
+  warm(url: string) {
+    if (!this.disposed) this.assets.warm(url);
+  }
+
   prefetch(url: string) {
     this.assets.prefetch(url);
   }
